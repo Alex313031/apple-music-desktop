@@ -2,9 +2,7 @@
 
 An [Electron](https://www.electronjs.org/) app that provides a native Apple Music experience for Linux & Windows
 
-It has an "About" Window that lists the App Version, [Electron](https://www.electronjs.org/), [Chromium](https://www.chromium.org/), [Node](https://nodejs.org/), and [V8](https://v8.dev/) versions for the given Electron version in the package.json.
-
-It has many menu items, adding on top of the default ones, and a tray icon which you can use to focus the app or minimize it to the tray.
+It has many usefule menu items, and a tray icon which you can use to focus the app or minimize it to the tray. It aims to be minimal and to the point.
 
 ## Screenshot
 ![Screenshot](assets/screenshot.png)
@@ -29,4 +27,8 @@ npm run dev # Run the app in development mode
 
 ## TODO
 
-See [TODO.txt](TODO.txt)
+See [TODO.md](TODO.md)
+
+### License
+
+Repo licensed under the [BSD-3 Clause License](LICENSE.md).
