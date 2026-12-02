@@ -46,7 +46,7 @@ module.exports = (app) => {
     }
   },
   {
-    label: 'Get Info',
+    label: 'Track Info',
     visible: true,
     click() {
       app.emit('get-track-info');
