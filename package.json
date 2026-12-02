@@ -3,7 +3,7 @@
   "appName": "Apple Music",
   "productName": "Apple Music",
   "applicationId": "com.alex313031.apple-music-desktop",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "An Electron app that provides a native Apple Music experience for Linux & Windows.",
   "author": "Alex313031",
   "license": "BSD-3-Clause",
@@ -40,7 +40,7 @@
     "electron-util": "1.0.0"
   },
   "devDependencies": {
-    "@electron/asar": "4.3.1",
+    "@electron/asar": "4.3.4",
     "@eslint/js": "9.39.5",
     "electron": "git+https://github.com/castlabs/electron-releases#v43.8.6+wvcus",
     "electron-builder": "25.1.8",

@@ -39,7 +39,7 @@ module.exports = (app, mainWindow, store) => {
       }
     });
     popoutWindow.webContents.userAgent = defaultUserAgent();
-    popoutWindow.loadURL('https://www.google.com/');
+    popoutWindow.loadURL('https://music.apple.com/');
     popoutWindow.setBounds({ x: secondaryWindowX });
     electronLog.info('Opened Popout Window');
   }
@@ -216,7 +216,7 @@ module.exports = (app, mainWindow, store) => {
         ]
       },
       {
-        label: 'Remember Window Position',
+        label: 'Remember Window Position and Size',
         type: 'checkbox',
         click() {
           if (store.get('options.windowDetails')) {

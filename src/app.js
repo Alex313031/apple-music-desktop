@@ -37,42 +37,70 @@ mainLogger.handleLogging(store);
 // Globally export what OS we are on
 const isLinux = process.platform === 'linux';
 const isWin = process.platform === 'win32';
-const isMac = process.platform === 'darwin';
 
 const argsCmd = process.argv; // Global cmdline object.
 let mainWindow; // Main Window object
 let tray; // OS tray object
-let mainActivated; // Global activate? object
-let mainURL; // Global URL destination object
 let mediaIsPlaying; // Global media state object
-let windowTitle; // Global Window title object
-// To be defined later when createTrackDialog() is invoked
-let trackTitle;
-let trackAlbum;
-let trackArtist;
 
-if (store.get('options.useBetaSite')) {
+// The URL to load, from the configured site (regular/beta) and start tab.
+// Computed on demand so it always reflects the current settings.
+function getMainURL() {
+  const baseURL = store.get('options.useBetaSite')
+    ? 'https://beta.music.apple.com'
+    : 'https://music.apple.com';
   if (store.get('options.useBrowse')) {
-    mainURL = 'https://beta.music.apple.com/us/browse';
+    return baseURL + '/us/browse';
   } else if (store.get('options.useRecent')) {
-    mainURL = 'https://beta.music.apple.com/us/library/recently-added';
+    return baseURL + '/us/library/recently-added';
   } else if (store.get('options.useArtists')) {
-    mainURL = 'https://beta.music.apple.com/us/library/artists';
+    return baseURL + '/us/library/artists';
   } else {
-    mainURL = 'https://beta.music.apple.com/';
+    return baseURL + '/';
   }
-  windowTitle = appName + ' Beta';
-} else {
-  if (store.get('options.useBrowse')) {
-    mainURL = 'https://music.apple.com/us/browse';
-  } else if (store.get('options.useRecent')) {
-    mainURL = 'https://music.apple.com/us/library/recently-added';
-  } else if (store.get('options.useArtists')) {
-    mainURL = 'https://music.apple.com/us/library/artists';
+}
+
+// The main window's title, which says when the beta site is in use
+function getWindowTitle() {
+  return store.get('options.useBetaSite') ? appName + ' Beta' : appName;
+}
+
+// Stored window details are only usable once they hold real coordinates
+// (options.windowDetails may also be `true` or `{}` before anything was saved)
+function isNumberPair(value) {
+  return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
+}
+
+// The main window's position and size, for restoring on the next launch.
+// getNormalBounds() reports the un-maximized geometry, so a window closed
+// while maximized or fullscreen does not come back as a huge normal window.
+function getWindowDetails() {
+  const bounds = mainWindow.getNormalBounds();
+  const details = { position: [ bounds.x, bounds.y ] };
+  if (mainWindow.isMiniplayerActive) {
+    // The MiniPlayer shrinks the window and is switched off again on close,
+    // so keep the last full size rather than saving the MiniPlayer's.
+    const previous = store.get('options.windowDetails');
+    if (previous && isNumberPair(previous.size)) {
+      details.size = previous.size;
+    }
   } else {
-    mainURL = 'https://music.apple.com/';
+    details.size = [ bounds.width, bounds.height ];
   }
-  windowTitle = appName;
+  return details;
+}
+
+// Move and resize the main window to previously stored details.
+// Returns false if there was no stored position to restore.
+function restoreWindowDetails(details) {
+  if (!details || !isNumberPair(details.position)) {
+    return false;
+  }
+  mainWindow.setPosition(details.position[0], details.position[1]);
+  if (isNumberPair(details.size)) {
+    mainWindow.setSize(details.size[0], details.size[1]);
+  }
+  return true;
 }
 
 // Push the stored light/dark preference into Chromium. Changing themeSource
@@ -89,7 +117,7 @@ async function createWindow() {
   applyTheme();
 
   mainWindow = new BrowserWindow({
-    title: windowTitle,
+    title: getWindowTitle(),
     resizable: true,
     maximizable: true,
     width: 1024,
@@ -98,58 +126,47 @@ async function createWindow() {
     icon: isWin ? path.join(__dirname, 'imgs/icon.ico') : path.join(__dirname, 'imgs/icon64.png'),
     darkTheme: store.get('options.useLightMode') ? false : true,
     autoHideMenuBar: store.get('options.autoHideMenuBar') ? true : false,
-    frame: isMac ? true : true,
     webPreferences: {
       nodeIntegration: false,
       nodeIntegrationInWorker: false,
       contextIsolation: true,
       sandbox: true,
       experimentalFeatures: true,
-      devTools: true,
-      preload: path.join(__dirname, 'preload/client-preload.js')
+      devTools: true
     }
   });
 
   Menu.setApplicationMenu(mainMenu(app, mainWindow, store));
 
-  // Reset the Window's size and location
-  // (options.windowDetails may also be `true` or `{}` before a position was saved)
-  const hasPosition = (details) => details && Array.isArray(details.position) && details.position.length === 2;
-  const windowDetails = store.get('options.windowDetails');
-  const relaunchWindowDetails = store.get('relaunch.windowDetails');
-  if (hasPosition(relaunchWindowDetails)) {
-    mainWindow.setPosition(
-      relaunchWindowDetails.position[0],
-      relaunchWindowDetails.position[1]
-    );
-  } else if (hasPosition(windowDetails)) {
-    mainWindow.setPosition(
-      windowDetails.position[0],
-      windowDetails.position[1]
-    );
+  // Reset the Window's size and location. A pending relaunch takes priority.
+  if (!restoreWindowDetails(store.get('relaunch.windowDetails'))) {
+    restoreWindowDetails(store.get('options.windowDetails'));
   }
   store.delete('relaunch.windowDetails');
 
   // Detect and set config on null version
   if (!store.get('version')) {
     store.set('version', appVersion);
-    store.set('options.windowDetails', true);
+    store.set('options.windowDetails', {});
     electronLog.info('Initialized Configuration');
   } else {
     store.set('version', appVersion);
   }
 
+  const mainURL = getMainURL();
+  const user_agent = defaultUserAgent();
+  electronLog.info('Loading mainURL: ' + mainURL + ' with User Agent: ' + user_agent);
   // Load the index.html or webpage of the app.
-  mainWindow.webContents.userAgent = defaultUserAgent();
+  mainWindow.webContents.userAgent = user_agent;
   mainWindow.loadURL(mainURL);
-  mainWindow.on('page-title-updated', function(e) {
+  mainWindow.on('page-title-updated', function (e) {
     e.preventDefault();
   });
   // Inject Header scripts on page load
   mainWindow.webContents.on('did-stop-loading', () => {
     browserDomReady();
   });
-  if (mainURL === 'https://beta.music.apple.com/') {
+  if (store.get('options.useBetaSite')) {
     electronLog.warn('Note: Using Beta site');
   }
 
@@ -157,21 +174,12 @@ async function createWindow() {
   mainWindow.on('close', () => {
     // If enabled store the window details so they can be restored upon restart
     if (store.get('options.windowDetails')) {
-      if (mainWindow) {
-        store.set('options.windowDetails', {
-          position: mainWindow.getPosition()
-        });
-        electronLog.info('Saved windowDetails.');
-      } else {
-        electronLog.error('Error: mainWindow was not defined while trying to save windowDetails.');
-      }
+      store.set('options.windowDetails', getWindowDetails());
+      electronLog.info('Saved windowDetails.');
     }
     app.emit('pause');
     store.delete('options.useMiniPlayer');
     electronLog.info('Closed mainWindow');
-    if (tray) {
-     // tray.destroy();
-    }
     mainWindow.destroy();
   });
 
@@ -200,51 +208,30 @@ app.on('toggle-theme', () => {
 });
 
 app.on('change-site', () => {
-  let logMessage;
-  if (store.get('options.useBetaSite')) {
-    if (store.get('options.useBrowse')) {
-      mainURL = 'https://beta.music.apple.com/us/browse';
-    } else if (store.get('options.useRecent')) {
-      mainURL = 'https://beta.music.apple.com/us/library/recently-added';
-    } else if (store.get('options.useArtists')) {
-      mainURL = 'https://beta.music.apple.com/us/library/artists';
-    } else {
-      mainURL = 'https://beta.music.apple.com/';
-    }
-    logMessage = 'Note: Switching to beta site';
-    windowTitle = appName + ' Beta';
-  } else {
-    if (store.get('options.useBrowse')) {
-      mainURL = 'https://music.apple.com/us/browse';
-    } else if (store.get('options.useRecent')) {
-      mainURL = 'https://music.apple.com/us/library/recently-added';
-    } else if (store.get('options.useArtists')) {
-      mainURL = 'https://music.apple.com/us/library/artists';
-    } else {
-      mainURL = 'https://music.apple.com/';
-    }
-    logMessage = 'Note: Switching to regular site';
-    windowTitle = appName;
-  }
+  const mainURL = getMainURL();
   electronLog.info('Switching to ' + mainURL);
-  electronLog.warn(logMessage);
+  if (store.get('options.useBetaSite')) {
+    electronLog.warn('Note: Switching to beta site');
+  } else {
+    electronLog.warn('Note: Switching to regular site');
+  }
   mainWindow.webContents.userAgent = defaultUserAgent();
   mainWindow.loadURL(mainURL);
-  mainWindow.setTitle(windowTitle);
+  mainWindow.setTitle(getWindowTitle());
   // Note: 'page-title-updated' is already suppressed in createWindow(). Adding
   // another listener here would leak one per site switch.
 });
 
 function showFromTray() {
-    if (mainWindow.isVisible()) {
-      mainWindow.focus();
-      if (!mainWindow.isFocused()) {
-        electronLog.info('Focused mainWindow');
-      }
-    } else {
-      mainWindow.show();
-      electronLog.info('Restored from Tray');
+  if (mainWindow.isVisible()) {
+    mainWindow.focus();
+    if (!mainWindow.isFocused()) {
+      electronLog.info('Focused mainWindow');
     }
+  } else {
+    mainWindow.show();
+    electronLog.info('Restored from Tray');
+  }
 }
 
 function minimizeToTray() {
@@ -347,6 +334,8 @@ contextMenu({
         webPreferences: {
           nodeIntegration: false,
           nodeIntegrationInWorker: false,
+          contextIsolation: true,
+          sandbox: true,
           experimentalFeatures: true,
           devTools: true
         }
@@ -370,6 +359,8 @@ contextMenu({
         webPreferences: {
           nodeIntegration: false,
           nodeIntegrationInWorker: false,
+          contextIsolation: true,
+          sandbox: true,
           experimentalFeatures: true,
           devTools: true
         }
@@ -393,6 +384,8 @@ contextMenu({
         webPreferences: {
           nodeIntegration: false,
           nodeIntegrationInWorker: false,
+          contextIsolation: true,
+          sandbox: true,
           experimentalFeatures: true,
           devTools: true
         }
@@ -408,9 +401,7 @@ contextMenu({
 app.on('restart', () => {
   electronLog.warn('Restarting App...');
 
-  store.set('relaunch.windowDetails', {
-    position: mainWindow.getPosition()
-  });
+  store.set('relaunch.windowDetails', getWindowDetails());
 
   // Close Window
   mainWindow.removeListener('closed', mainWindowClosed);
@@ -424,9 +415,7 @@ app.on('restart', () => {
 app.on('relaunch', () => {
   electronLog.info('Relaunching ' + appName + '...');
 
-  store.set('relaunch.windowDetails', {
-    position: mainWindow.getPosition()
-  });
+  store.set('relaunch.windowDetails', getWindowDetails());
 
   // Close Window
   mainWindow.removeListener('closed', mainWindowClosed);
@@ -465,37 +454,8 @@ app.on('restart-confirm', () => {
   });
 });
 
-ipcMain.handle('finished-preload', () => {
-  electronLog.info('[ electron:preload ] IPC Listeners Created');
-});
-
 // about.html reads the app version from package.json via the main process
 ipcMain.handle('get-app-version', () => appVersion);
-
-ipcMain.on('track-name', (event, trackName, trackAlbumName, trackArtistName) => {
-  trackTitle = trackName;
-  trackAlbum = trackAlbumName;
-  trackArtist = trackArtistName;
-  // Print currently playing song to the terminal
-  if (trackName == 'NOTRACK') {
-    electronLog.info('Track is not playing');
-  } else {
-    electronLog.info('Now Playing: ' + trackTitle);
-  }
-  const trackInfo = [
-    'Currently playing Track is: ' + trackTitle,
-    '',
-    'From Album: ' + trackAlbum,
-    '',
-    'By Artist: ' + trackArtist
-  ];
-  dialog.showMessageBox({
-    type: 'info',
-    title: 'Now Playing Info',
-    message: trackInfo.join('\n'),
-    buttons: ['Ok']
-  });
-});
 
 // Run a script inside the main window's page. Failures (e.g. the window is
 // already being destroyed during close/quit, or the page threw) are logged
@@ -509,8 +469,31 @@ function runInMainWindow(script) {
   });
 }
 
-function createTrackDialog() {
-  runInMainWindow(trackInfoScript);
+// Ask the page for the currently playing track and show it in a dialog.
+// renderer/info.js evaluates to { name, album, artist }, or null when nothing
+// is playing; that value comes straight back as the promise result.
+async function createTrackDialog() {
+  const track = await runInMainWindow(trackInfoScript);
+  let message;
+  if (track) {
+    electronLog.info('Now Playing: ' + track.name);
+    message = [
+      'Current Track: ' + track.name,
+      '',
+      'Album: ' + track.album,
+      '',
+      'Artist: ' + track.artist
+    ].join('\n');
+  } else {
+    electronLog.info('No track is currently playing');
+    message = 'No Track is currently playing.';
+  }
+  dialog.showMessageBox({
+    type: 'info',
+    title: 'Now Playing Info',
+    message: message,
+    buttons: ['Ok']
+  });
 }
 
 // This method is called when the BrowserWindow's DOM is ready
@@ -526,7 +509,6 @@ function browserDomReady() {
 }
 
 app.on('get-track-info', () => {
-  runInMainWindow(audioControlJS.getInfo());
   createTrackDialog();
 });
 
@@ -556,7 +538,6 @@ app.on('previous-track', () => {
 // Run when window is closed. This cleans up the mainWindow object to save resources.
 function mainWindowClosed() {
   mainWindow = null;
-  mainActivated = null;
   if (isDev) {
     electronLog.warn('mainWindowClosed()');
   }
@@ -579,9 +560,7 @@ app.on('toggle-menubar', () => {
 
 // Quit when all windows are closed.
 app.on('window-all-closed', () => {
-  //if (process.platform !== 'darwin') {
-    app.quit();
-  //}
+  app.quit();
 });
 
 app.on('will-quit', () => {
@@ -591,7 +570,7 @@ app.on('will-quit', () => {
 // On macOS it's common to re-create a window in the app when the
 // dock icon is clicked and there are no other windows open.
 app.on('activate', () => {
-  if (mainActivated === null) {
+  if (mainWindow === null) {
     electronLog.info('App Re-Activated [ Loading app.js ]');
     createWindow();
   }
@@ -604,13 +583,9 @@ app.on('activate', () => {
 app.userAgentFallback = defaultUserAgent();
 
 // Append some Chromium command-line switches for GPU acceleration and other features
-app.commandLine.appendSwitch('enable-local-file-accesses');
-app.commandLine.appendSwitch('enable-quic');
-app.commandLine.appendSwitch('enable-ui-devtools');
-app.commandLine.appendSwitch('ignore-gpu-blocklist');
-app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-features', 'CSSColorSchemeUARendering,ImpulseScrollAnimations,ParallelDownloading,Portals,StorageBuckets,JXL');
-app.commandLine.appendSwitch('disable-features', 'ChromeRefresh2023,ChromeRefreshSecondary2023,CustomizeChromeSidePanel,ChromeWebuiRefresh2023');
+// app.commandLine.appendSwitch('enable-local-file-accesses');
+app.commandLine.appendSwitch('enable-quic'); // Enable QUIC protocol support
+app.commandLine.appendSwitch('ignore-gpu-blocklist'); // Ignore software rendering list
 // Enable remote debugging only if we are in development mode
 if (isDev) {
   const portNumber = '9222'
@@ -630,16 +605,23 @@ function logAppInfo() {
 // Fire it up
 app.whenReady().then(async() => {
   if (argsCmd.includes('--cdm-info')) {
-    await components.whenReady();
+    try {
+      await components.whenReady();
+    } catch (error) {
+      electronLog.error('WidevineCDM component failed to initialize; Apple Music will not play DRM media streams. Error: ' + error);
+    }
     console.log('WidevineCDM Component Info:\n');
     console.log(components.status());
     app.quit();
   } else {
-    // Initialize Widevine
-    await components.whenReady();
+    try {
+      await components.whenReady();
+      // Initialize Widevine
+    } catch (error) {
+      electronLog.error('WidevineCDM component failed to initialize; Apple Music will not play DRM media streams. Error: ' + error);
+    }
     logAppInfo();
     handleTray();
     createWindow();
-    electronLog.info('Loading mainURL: ' + mainURL);
   }
 });

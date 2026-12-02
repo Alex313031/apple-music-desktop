@@ -9,7 +9,6 @@
 	Role: Main Developer
 	Twitter: @alex313031
 	GitHub: @Alex313031
-	Email: alex313031@gmail.com
 	Website: https://thorium.rocks/
 	From: Oklahoma, US
 	
@@ -19,6 +18,7 @@
 	sindresorhus
 	castlabs
 	electronjs
+	mews-se
 
 /* WEBPAGE */
 
